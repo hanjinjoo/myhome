@@ -28,7 +28,7 @@ export async function POST(r:Request){
   if(action==='read'||(action==='delete'&&month<=closed)){
    await db.prepare(`INSERT OR IGNORE INTO habit_scores(id,points)
     SELECT substr(id,1,7)||substr(id,11), count(*) FROM habit_proofs
-    WHERE id < ? GROUP BY substr(id,1,7),substr(id,11)`).bind(monthAt(closed,1)).run();
+    WHERE status IN (\'legacy\',\'ai\',\'approved\') AND id < ? GROUP BY substr(id,1,7),substr(id,11)`).bind(monthAt(closed,1)).run();
   }
   if(action==='prize'){
    if(month<=closed)return error('마감된 달이에요.');
@@ -55,7 +55,7 @@ export async function POST(r:Request){
   if(action==='read'){
    const [goals,proofs,prizes,scores]=await db.batch([
     db.prepare('SELECT id,goal,guide,owner=? AS mine FROM habit_goals WHERE id LIKE ? OR id LIKE ?').bind(owner,month+':%',monthAt(month,-1)+':%'),
-    db.prepare('SELECT id,goal,memo,created,revision,owner=? AS mine FROM habit_proofs WHERE id LIKE ?').bind(owner,month+'-%'),
+    db.prepare('SELECT id,status,reviewer,goal,memo,created,revision,owner=? AS mine FROM habit_proofs WHERE id LIKE ?').bind(owner,month+'-%'),
     db.prepare('SELECT month,title,sponsor,revision,owner=? AS mine,length(photo)>0 AS picture FROM habit_prizes WHERE month=? OR month<=?').bind(owner,month,closed),
     db.prepare('SELECT id,points FROM habit_scores ORDER BY id DESC')
    ]);
@@ -70,9 +70,16 @@ export async function POST(r:Request){
    const result=await db.prepare('INSERT INTO habit_goals(id,goal,guide,owner) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET goal=excluded.goal,guide=excluded.guide WHERE owner=excluded.owner').bind(key,goal,guide,owner).run();
    return result.meta.changes?ok():error('목표를 만든 브라우저에서 수정해 주세요.',403);
   }
-  if(!day.startsWith(month+'-')||!/^\d{4}-\d\d-\d\d$/.test(day)||!['add','edit','delete'].includes(action))return error('날짜를 확인해 주세요.');
+  if(!day.startsWith(month+'-')||!/^\d{4}-\d\d-\d\d$/.test(day)||!['add','edit','delete','approve'].includes(action))return error('날짜를 확인해 주세요.');
   const id=day+':'+member;
-  const old=await db.prepare('SELECT owner,revision,photo FROM habit_proofs WHERE id=?').bind(id).first<{owner:string;revision:string;photo:string}>();
+  const old=await db.prepare('SELECT owner,revision,photo,goal,status,digest,reviewer FROM habit_proofs WHERE id=?').bind(id).first<{owner:string;revision:string;photo:string;status:string;goal:string;digest:string;reviewer:string}>();
+  if(action==='approve'){
+   const reviewer=val('reviewer');
+   if(!old||old.revision!==val('revision'))return stale();
+   if(month<=closed||old.owner===owner||member===reviewer||!familyMembers.some(m=>m.id===reviewer))return error('다른 가족의 브라우저에서 마감 전에 확인해 주세요.',403);
+   const result=await db.prepare("UPDATE habit_proofs SET status='approved',reviewer=?,revision=? WHERE id=? AND revision=? AND status IN ('pending','duplicate','uncertain')").bind(reviewer,crypto.randomUUID(),id,old.revision).run();
+   return result.meta.changes?ok():stale();
+  }
   if(action==='add'){
    if(!canPost(day))return error('오늘만 인증할 수 있어요. 어제 인증은 오늘 오전 10시에 마감돼요.');
    if(old)return stale();
@@ -96,8 +103,15 @@ export async function POST(r:Request){
    await bucket.put(path,bytes,{httpMetadata:{contentType:'image/jpeg'}});
   }
   if(!path)return error('사진이 필요해요.');
-  const result=await (old?db.prepare('UPDATE habit_proofs SET memo=?,photo=?,revision=? WHERE id=? AND revision=?').bind(memo,path,revision,id,old.revision)
-   :db.prepare('INSERT OR IGNORE INTO habit_proofs(id,goal,photo,memo,owner,created,revision) VALUES(?,?,?,?,?,?,?)').bind(id,goal.goal,path,memo,owner,Date.now(),revision)).run()
+  let digest=old?.digest||'',status=old?.status||'pending',reviewer=old?.reviewer||'';
+  if(photo instanceof File){
+   digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await photo.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+   const repeat=await db.prepare('SELECT id FROM habit_proofs WHERE digest=? AND id<>? LIMIT 1').bind(digest,id).first();
+   reviewer='';
+   status=repeat?'duplicate':val('decision')==='match'&&val('checkedGoal')===(old?.goal||goal.goal)?'ai':val('decision')==='uncertain'?'uncertain':'pending';
+  }
+  const result=await (old?db.prepare('UPDATE habit_proofs SET memo=?,photo=?,revision=?,digest=?,status=?,reviewer=? WHERE id=? AND revision=?').bind(memo,path,revision,digest,status,reviewer,id,old.revision)
+   :db.prepare('INSERT OR IGNORE INTO habit_proofs(id,goal,photo,memo,owner,created,revision,digest,status) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,goal.goal,path,memo,owner,Date.now(),revision,digest,status)).run()
    .catch(async e=>{if(path&&path!==old?.photo)await bucket.delete(path);throw e});
   if(!result.meta.changes){if(path!==old?.photo)await bucket.delete(path);return stale()}
   if(old&&path!==old.photo)await bucket.delete(old.photo).catch(()=>{});

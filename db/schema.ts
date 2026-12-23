@@ -16,6 +16,7 @@ export const habitGoals = sqliteTable('habit_goals', {
  id:text('id').primaryKey(), goal:text('goal').notNull(), guide:text('guide').notNull(), owner:text('owner').notNull()
 });
 export const habitProofs = sqliteTable('habit_proofs', {
+ status:text('status').notNull().default('legacy'), digest:text('digest').notNull().default(''), reviewer:text('reviewer').notNull().default(''),
  id:text('id').primaryKey(), goal:text('goal').notNull(), photo:text('photo').notNull(),
  memo:text('memo').notNull(), owner:text('owner').notNull(), created:integer('created').notNull(), revision:text('revision').notNull()
 });

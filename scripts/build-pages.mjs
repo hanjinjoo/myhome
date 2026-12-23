@@ -14,4 +14,4 @@ await build({
 });
 await copyFile(resolve(root,'public/favicon.svg'),resolve(root,'pages-dist/favicon.svg'));
 await writeFile(resolve(root,'pages-dist/.nojekyll'),'');
-
+await copyFile(resolve(root,'public/habit-check.js'),resolve(root,'pages-dist/habit-check.js'));

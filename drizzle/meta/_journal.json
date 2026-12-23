@@ -50,6 +50,13 @@
       "when": 1798013596231,
       "tag": "0006_sour_menace",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798014400551,
+      "tag": "0007_blue_toxin",
+      "breakpoints": true
     }
   ]
 }

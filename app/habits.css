@@ -66,3 +66,4 @@ body:has(.hb dialog[open]){overflow:hidden}
 .hbScore div{height:9px;border-radius:9px}.hbScore strong{text-align:left}.hbAward{background:#faf4df;border-radius:12px;padding:14px;overflow-wrap:anywhere}
 .hbAward img{margin-top:10px;max-height:190px}.hb summary{cursor:pointer}.hbPast{width:100%;margin-top:6px;overflow-wrap:anywhere}
 @media(max-width:650px){.hb .challenge{margin:0 6px 10px;width:calc(100% - 12px);padding:10px 7px;gap:4px;font-size:13px}.hbPeople b{white-space:nowrap;font-size:13px}}
+.hbGrid .hbHeld{border:1px dashed currentColor;line-height:21px;opacity:.83}.hbReview{display:flex;gap:5px;margin:12px 0}.hbReview button[aria-pressed=true]{outline:2px solid currentColor}.hbAward p{margin-top:8px}
