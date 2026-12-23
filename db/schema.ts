@@ -19,3 +19,10 @@ export const habitProofs = sqliteTable('habit_proofs', {
  id:text('id').primaryKey(), goal:text('goal').notNull(), photo:text('photo').notNull(),
  memo:text('memo').notNull(), owner:text('owner').notNull(), created:integer('created').notNull(), revision:text('revision').notNull()
 });
+export const prizes=sqliteTable('habit_prizes',{
+ month:text('month').primaryKey(), title:text('title').notNull(), sponsor:text('sponsor').notNull(),
+ photo:text('photo').notNull(), owner:text('owner').notNull(), revision:text('revision').notNull()
+});
+export const scores=sqliteTable('habit_scores',{
+ id:text('id').primaryKey(), points:integer('points').notNull()
+});

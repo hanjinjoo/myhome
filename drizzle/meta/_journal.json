@@ -43,6 +43,13 @@
       "when": 1798012244439,
       "tag": "0005_silent_mystique",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798013596231,
+      "tag": "0006_sour_menace",
+      "breakpoints": true
     }
   ]
 }

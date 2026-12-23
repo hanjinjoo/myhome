@@ -8,7 +8,7 @@ const stale=()=>error('기록이 바뀌었어요. 다시 열어 확인해 주세
 export async function GET(r:Request){
  const revision=new URL(r.url).searchParams.get('photo');
  if(!revision||!/^[a-f0-9-]{36}$/.test(revision))return error('사진을 찾지 못했어요.',404);
- const row=await env.DB!.prepare('SELECT photo FROM habit_proofs WHERE revision=?').bind(revision).first<{photo:string}>();
+ const row=await env.DB!.prepare('SELECT photo FROM habit_proofs WHERE revision=? UNION ALL SELECT photo FROM habit_prizes WHERE revision=? AND length(photo)>0').bind(revision,revision).first<{photo:string}>();
  const file=row&&await env.BUCKET!.get(row.photo);
  return file?new Response(file.body,{headers:{...headers,'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff'}}):error('사진을 찾지 못했어요.',404);
 }
@@ -23,12 +23,43 @@ export async function POST(r:Request){
   const val=(k:string)=>String(form.get(k)??'').trim();
   const month=val('month'),member=val('member'),action=val('action'),day=val('day');
   if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(month))return error('월을 확인해 주세요.');
+  const now=Date.now(),today=dayAt(now);
+  const closed=monthAt(today.slice(0,7),today.endsWith('-01')&&canPost(shift(today,-1),now)?-2:-1);
+  if(action==='read'||(action==='delete'&&month<=closed)){
+   await db.prepare(`INSERT OR IGNORE INTO habit_scores(id,points)
+    SELECT substr(id,1,7)||substr(id,11), count(*) FROM habit_proofs
+    WHERE id < ? GROUP BY substr(id,1,7),substr(id,11)`).bind(monthAt(closed,1)).run();
+  }
+  if(action==='prize'){
+   if(month<=closed)return error('마감된 달이에요.');
+   const title=val('title'),sponsor=val('sponsor'),photo=form.get('photo');
+   if(!title||title.length>40||sponsor.length>20)return error('상품명과 제공자를 확인해 주세요.');
+   const prior=await db.prepare('SELECT owner,photo,revision FROM habit_prizes WHERE month=?').bind(month).first<{owner:string;photo:string;revision:string}>();
+   if(prior&&(prior.owner!==owner||prior.revision!==val('revision')))return stale();
+   const revision=crypto.randomUUID();
+   let path=val('clear')==='yes'?'':prior?.photo||'';
+   if(photo instanceof File){
+    if(photo.size>1500000||photo.size<100||photo.type!=='image/jpeg')return error('사진을 확인해 주세요.');
+    const bytes=new Uint8Array(await photo.arrayBuffer());
+    if(bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)return error('사진을 다시 선택해 주세요.');
+    path='prizes/'+revision+'.jpg';
+    await bucket.put(path,bytes,{httpMetadata:{contentType:'image/jpeg'}});
+   }
+   const saved=await db.prepare(`INSERT INTO habit_prizes(month,title,sponsor,photo,owner,revision) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(month) DO UPDATE SET title=excluded.title,sponsor=excluded.sponsor,photo=excluded.photo,revision=excluded.revision
+    WHERE owner=excluded.owner AND revision=?`).bind(month,title,sponsor,path,owner,revision,val('revision')).run();
+   if(!saved.meta.changes){if(path&&path!==prior?.photo)await bucket.delete(path);return stale()}
+   if(prior?.photo&&prior.photo!==path)await bucket.delete(prior.photo).catch(()=>{});
+   return ok();
+  }
   if(action==='read'){
-   const [goals,proofs]=await db.batch([
+   const [goals,proofs,prizes,scores]=await db.batch([
     db.prepare('SELECT id,goal,guide,owner=? AS mine FROM habit_goals WHERE id LIKE ? OR id LIKE ?').bind(owner,month+':%',monthAt(month,-1)+':%'),
-    db.prepare('SELECT id,goal,memo,created,revision,owner=? AS mine FROM habit_proofs WHERE id LIKE ?').bind(owner,month+'-%')
+    db.prepare('SELECT id,goal,memo,created,revision,owner=? AS mine FROM habit_proofs WHERE id LIKE ?').bind(owner,month+'-%'),
+    db.prepare('SELECT month,title,sponsor,revision,owner=? AS mine,length(photo)>0 AS picture FROM habit_prizes WHERE month=? OR month<=?').bind(owner,month,closed),
+    db.prepare('SELECT id,points FROM habit_scores ORDER BY id DESC')
    ]);
-   return Response.json({month,goals:goals.results,proofs:proofs.results},{headers});
+   return Response.json({month,today,closed,prizes:prizes.results,scores:scores.results,goals:goals.results,proofs:proofs.results},{headers});
   }
   if(!familyMembers.some(m=>m.id===member))return error('이름을 선택해 주세요.');
   const key=month+':'+member;

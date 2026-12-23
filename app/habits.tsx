@@ -1,6 +1,6 @@
 "use client";
 import {useState,useEffect,useRef} from 'react';
-import {Camera,ChevronLeft,ChevronRight,X,ZoomIn,Plus} from 'lucide-react';
+import {Trophy,Camera,ChevronLeft,ChevronRight,X,ZoomIn,Plus} from 'lucide-react';
 import {familyMembers as people} from '../lib/family';
 import {apiFetch,apiUrl} from '../lib/client-api';
 import {canPost,dayAt,monthAt,shift,type Data,type Proof} from '../lib/habits';
@@ -38,7 +38,7 @@ async function compress(file:File){
   throw Error();
  }finally{URL.revokeObjectURL(url)}
 }
-type View=''|'day'|'detail'|'zoom'|'goal'|'pick'|'add'|'edit'|'remove';
+type View='rank'|'prize'|'win'|''|'day'|'detail'|'zoom'|'goal'|'pick'|'add'|'edit'|'remove';
 export default function Habits(){
  const [now,setNow]=useState(Date.now),today=dayAt(now);
  const [day,D]=useState(today),month=day.slice(0,7);
@@ -47,6 +47,32 @@ export default function Habits(){
  const [photo,P]=useState<Blob>(),[preview,U]=useState('');
  const [busy,B]=useState(false),[error,E]=useState(''),[loadError,L]=useState(false),[tick,R]=useState(0);
  const modal=useRef<HTMLDialogElement>(null),resume=useRef(false);
+ const [title,T]=useState(''),[sponsor,S]=useState(''),[clear,C]=useState(false),[notice,A]=useState('');
+ const prize=data?.prizes.find(p=>p.month===month);
+ const closed=data?.closed||'',final=month<=closed;
+ function ranking(m:string){
+  return people.map(person=>({...person,points:m<=closed?
+   data?.scores.find(s=>s.id===m+':'+person.id)?.points||0:
+   data?.proofs.filter(p=>p.id.endsWith(':'+person.id)).length||0})).sort((a,b)=>b.points-a.points);
+ }
+ const rows=ranking(month);
+ function leaders(m:string){const list=ranking(m);return list.filter(r=>r.points&&r.points===list[0].points)}
+ function winners(m:string){return leaders(m).map(r=>r.name).join(' · ')}
+ const history=[...new Set(data?.scores.map(s=>s.id.slice(0,7)))];
+ const award=view==='win'?closed:month;
+ const winningPrize=data?.prizes.find(p=>p.month===award);
+ const finished=award<=closed;
+ const awardName=(finished?'우승':'1위');
+ const summary=(m:string)=>winners(m)?winners(m)+' · '+ranking(m)[0].points+'일':'아직 인증이 없어요';
+ const elapsed=data&&month===data.today.slice(0,7)?+data.today.slice(8):+shift(monthAt(month,1)+'-01',-1).slice(8);
+ useEffect(()=>{
+  if(!data||view||!winners(closed)||closed!==monthAt(data.today.slice(0,7),-1))return;
+  try{const key='habit-winner-'+closed;if(!localStorage.getItem(key)){localStorage.setItem(key,'1');A('');V('win')}}catch{}
+ },[data]);
+ async function share(){
+  const text=['🏆 '+award+' 우리 가족 습관 챌린지',awardName+' '+summary(award),...ranking(award).map(r=>r.name+' '+r.points+'일'),winningPrize?'🎁 '+winningPrize.title:''].filter(Boolean).join('\n');
+  try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);A('결과를 복사했어요.')}}catch(e){if((e as Error).name!=='AbortError')A(text)}
+ }
  const ready=data?.month===month;
  const target=(id:string,mo=month)=>data?.goals.find(g=>g.id===mo+':'+id);
  const record=(id:string,date=day)=>data?.proofs.find(p=>p.id===date+':'+id);
@@ -75,7 +101,7 @@ export default function Habits(){
   else node.close();
  },[view]);
  function open(v:View,id='',date=day){
-  E('');P(undefined);N(record(id,date)?.memo||'');D(date);M(id);
+  A('');E('');P(undefined);N(record(id,date)?.memo||'');D(date);M(id);
   resume.current=v==='add'&&!target(id);
   if(v==='goal'||resume.current){G(target(id)?.goal||'');H(target(id)?.guide||'');V('goal')}
   else V(v);
@@ -84,9 +110,9 @@ export default function Habits(){
  async function save(action:string){
   B(true);E('');
   try{
-   await request({action,month,member,day,goal,guide,memo,revision:proof?.revision||''},photo);
+   await request({action,month,member,day,goal,guide,memo,title,sponsor,clear:clear?'yes':'',revision:(action==='prize'?prize:proof)?.revision||''},photo);
    P(undefined);
-   const next=action==='goal'?(resume.current?'add':''):action==='delete'?'day':'detail';
+   const next=action==='prize'?'rank':action==='goal'?(resume.current?'add':''):action==='delete'?'day':'detail';
    try{set(await request({action:'read',month}));V(next)}
    catch{V('');set(undefined);L(true)}
   }catch(e){E(e instanceof Error?e.message:'저장에 실패했어요.')}
@@ -106,7 +132,11 @@ export default function Habits(){
   <div className="hbRow"><h1>습관 달력</h1><button className="hbPrimary" onClick={()=>open('pick','',today)}><Camera size={18}/> 오늘 인증하기</button></div>
   <div className="hbPanel">
    <div className="hbRow"><h2>{month.slice(0,4)}년 {+month.slice(5)}월</h2>{nav(false)}</div>
-   <div className="hbPeople">{people.map(m=><button key={m.id} style={paint(m)} disabled={!ready} onClick={()=>open('goal',m.id)}><b>{m.name}</b><span>{ready?target(m.id)?.goal||(allowGoal?'목표 설정':'기록 없음'):'…'}</span></button>)}</div>
+   <div className="hbPeople">{people.map(m=><button key={m.id} style={paint(m)} disabled={!ready} onClick={()=>open('goal',m.id)}><b>{ready&&leaders(month).some(r=>r.id===m.id)?'👑':''}{m.name}</b><span>{ready?target(m.id)?.goal||(allowGoal?'목표 설정':'기록 없음'):'…'}</span></button>)}</div>
+   {ready&&<button className="challenge" onClick={()=>open('rank')}>
+    <Trophy size={21}/><span><strong>{+month.slice(5)}월 습관 챌린지</strong>{prize&&<small>🎁 {prize.title}</small>}</span>
+    <b>{rows[0].points?(final?'우승 ':'1위 ')+summary(month):'순위 보기'}</b><ChevronRight size={17}/>
+   </button>}
    {loadError?retry:!ready?<p role="status">기록을 불러오는 중…</p>:<div className="hbGrid">
     {[...weekdays].map(w=><b key={w}>{w}</b>)}
     {Array.from({length:Math.ceil((offset+ +last.slice(8))/7)*7},(_,i)=>{
@@ -122,6 +152,38 @@ export default function Habits(){
    <div className="hbBody">
     <button className="hbClose" aria-label="닫기" disabled={busy} onClick={()=>view==='zoom'?V('detail'):close()}><X/></button>
     {!ready?(loadError?retry:'불러오는 중…'):<>
+     {(view==='rank'||view==='win')&&<>
+      <h2>🏆 {+award.slice(5)}월 {view==='win'?'습관왕을 축하해요!':'습관 챌린지'}</h2>
+      {view==='win'?<strong>{summary(award)}</strong>:<>
+       <p>{final?'최종 결과':month<data!.today.slice(0,7)?'마지막 날 인증 접수 중':'하루에 한 번, 인증하면 1점'} · 동점은 공동 우승</p>
+       {rows.map(r=>{
+        const pct=Math.round(100*r.points/elapsed);
+        return <div className="hbScore" key={r.id}>
+         <b>{r.points?rows.findIndex(x=>x.points===r.points)+1+'위':'–'}</b><strong>{r.name}</strong>
+         <div style={{background:r.soft}}><div style={{width:pct+'%',background:r.color}}/></div>
+         <span>{r.points}일</span><span>{pct}%</span>
+        </div>
+       })}
+       <small>달성률은 이달 {elapsed}일 기준이에요. 다음 달 1일 오전 10시(한국 시간)에 결과가 확정돼요.</small>
+      </>}
+      {winningPrize&&<div className="hbAward"><strong>🎁 {winningPrize.title}</strong>{winningPrize.sponsor&&<p>제공 · {winningPrize.sponsor}</p>}{!!winningPrize.picture&&<img alt={winningPrize.title} src={apiUrl('/api/habits?photo='+winningPrize.revision)}/>}</div>}
+      {!finished&&(!prize||!!prize.mine)&&<button onClick={()=>{T(prize?.title||'');S(prize?.sponsor||'');C(false);V('prize')}}>{prize?'상품 수정':'이달의 상품 등록'}</button>}
+      {!!leaders(award).length&&<button className="hbPrimary" onClick={share}>{finished?'결과 공유하기':'현재 순위 공유하기'}</button>}
+      {notice&&<p>{notice}</p>}
+      {view==='rank'&&<details><summary>역대 습관왕</summary>{!history.length&&<p>아직 확정된 우승자가 없어요.</p>}
+       {history.map(m=><button className="hbPast" key={m} onClick={()=>{D(m+'-01');A('')}}>{m}　{summary(m)}<br/>{data?.prizes.find(p=>p.month===m)?.title}</button>)}</details>}
+     </>}
+     {view==='prize'&&<>
+      <h2>{+month.slice(5)}월 상품</h2>
+      <fieldset disabled={busy}>
+       <label>상품명<input value={title} maxLength={40} placeholder="예) 치킨 한 마리" onChange={e=>T(e.target.value)}/></label>
+       <label>제공자 (선택)<input value={sponsor} maxLength={20} onChange={e=>S(e.target.value)}/></label>
+       <label className="hbUpload">{preview||(!clear&&prize?.picture)?<img alt="상품" src={preview||apiUrl('/api/habits?photo='+prize?.revision)}/>:<Camera/>}상품 사진 선택 (선택)<input type="file" accept="image/*" onChange={e=>{select(e.target.files?.[0]);e.target.value=''}}/></label>
+       {(preview||!!(!clear&&prize?.picture))&&<button onClick={()=>{P(undefined);C(true)}}>사진 빼기</button>}
+       <small>누구나 볼 수 있어요. 기프티콘 바코드나 쿠폰 번호는 올리지 마세요. 상품은 직접 전달해 주세요.</small>
+       <button className="hbPrimary" disabled={!title.trim()} onClick={()=>save('prize')}>상품 저장</button>
+      </fieldset>
+     </>}
      {view==='goal'&&<><h2>{person?.name} · {+month.slice(5)}월의 습관</h2>
       <fieldset disabled={busy||!allowGoal||!!(current&&!current.mine)}>
        <label>매일 할 일<input maxLength={40} value={goal} placeholder="예) 저녁에 20분 걷기" onChange={e=>G(e.target.value)}/></label>

@@ -4,4 +4,5 @@ export const monthAt=(month:string,n:number)=>new Date(Date.UTC(+month.slice(0,4
 export const canPost=(day:string,now=Date.now())=>day===dayAt(now)||(day===shift(dayAt(now),-1)&&new Date(now+32400000).getUTCHours()<10);
 export type Goal={id:string;goal:string;guide:string;mine:boolean};
 export type Proof={id:string;goal:string;memo:string;created:number;mine:boolean;revision:string};
-export type Data={month:string;goals:Goal[];proofs:Proof[]};
+export type Prize={month:string;title:string;sponsor:string;revision:string;mine:number;picture:number};
+export type Data={closed:string;prizes:Prize[];scores:{id:string;points:number}[];today:string;month:string;goals:Goal[];proofs:Proof[]};
