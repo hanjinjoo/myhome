@@ -19,6 +19,6 @@ function visitor() {
 }
 export function apiFetch(path:string,init:RequestInit={}) {
  const headers=new Headers(init.headers);
- if(server)headers.set('X-Family-Visitor',visitor());
+ if(server||path==="/api/habits")headers.set('X-Family-Visitor',visitor());
  return fetch(apiUrl(path),{...init,headers,credentials:server?'omit':'same-origin'});
 }
