@@ -38,7 +38,7 @@ async function compress(file:File){
   throw Error();
  }finally{URL.revokeObjectURL(url)}
 }
-const held=(p?:Proof)=>!!p&&['pending','uncertain','duplicate'].includes(p.status);
+const held=(p?:Proof)=>!!p&&['pending','uncertain','duplicate','queued'].includes(p.status);
 type View='rank'|'prize'|'win'|''|'day'|'detail'|'zoom'|'goal'|'pick'|'add'|'edit'|'remove';
 export default function Habits(){
  const [now,setNow]=useState(Date.now),today=dayAt(now);
@@ -46,20 +46,7 @@ export default function Habits(){
  const [member,M]=useState(''),[view,V]=useState<View>(''),[data,set]=useState<Data>();
  const [goal,G]=useState(''),[guide,H]=useState(''),[memo,N]=useState('');
  const [photo,P]=useState<Blob>(),[preview,U]=useState('');
- const [decision,J]=useState(''),[reviewer,F]=useState(''),[seen,mark]=useState('');
- const ai=useRef<Worker|null>(null);
- function stop(){ai.current?.terminate();ai.current=null;J('pending')}
- useEffect(()=>()=>ai.current?.terminate(),[]);
- function check(image:Blob){
-  stop();
-  try{
-   const worker=new Worker(new URL('habit-check.js',document.baseURI),{type:'module'});
-   ai.current=worker;J('checking');
-   worker.onmessage=e=>{if(ai.current===worker){stop();J(e.data)}};
-   worker.onerror=()=>{if(ai.current===worker)stop()};
-   worker.postMessage({image,goal:proof?.goal||current?.goal,guide:proof?'':current?.guide});
-  }catch{stop()}
- }
+ const [reviewer,F]=useState(''),[seen,mark]=useState('');
  const [busy,B]=useState(false),[error,E]=useState(''),[loadError,L]=useState(false),[tick,R]=useState(0);
  const modal=useRef<HTMLDialogElement>(null),resume=useRef(false);
  const [title,T]=useState(''),[sponsor,S]=useState(''),[clear,C]=useState(false),[notice,A]=useState('');
@@ -88,6 +75,11 @@ export default function Habits(){
   const text=['🏆 '+award+' 우리 가족 습관 챌린지',awardName+' '+summary(award),...ranking(award).map(r=>r.name+' '+r.points+'일'),winningPrize?'🎁 '+winningPrize.title:''].filter(Boolean).join('\n');
   try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);A('결과를 복사했어요.')}}catch(e){if((e as Error).name!=='AbortError')A(text)}
  }
+ useEffect(()=>{
+  if(!data?.proofs.some(p=>p.status==='queued')||busy||(view&&view!=='detail'&&view!=='day'))return;
+  const timer=setInterval(()=>{if(!document.hidden)R(n=>n+1)},30000);
+  return()=>clearInterval(timer);
+ },[data,busy,view]);
  const ready=data?.month===month;
  const target=(id:string,mo=month)=>data?.goals.find(g=>g.id===mo+':'+id);
  const record=(id:string,date=day)=>data?.proofs.find(p=>p.id===date+':'+id);
@@ -116,16 +108,16 @@ export default function Habits(){
   else node.close();
  },[view]);
  function open(v:View,id='',date=day){
-  stop();J('');F('');mark('');A('');E('');P(undefined);N(record(id,date)?.memo||'');D(date);M(id);
+  F('');mark('');A('');E('');P(undefined);N(record(id,date)?.memo||'');D(date);M(id);
   resume.current=v==='add'&&!target(id);
   if(v==='goal'||resume.current){G(target(id)?.goal||'');H(target(id)?.guide||'');V('goal')}
   else V(v);
  }
- function close(){if(!busy){stop();J('');V('');P(undefined);E('')}}
+ function close(){if(!busy){V('');P(undefined);E('')}}
  async function save(action:string){
   B(true);E('');
   try{
-   await request({action,month,member,day,goal,guide,memo,reviewer,decision,checkedGoal:proof?.goal||current?.goal||"",title,sponsor,clear:clear?'yes':'',revision:(action==='prize'?prize:proof)?.revision||''},photo);
+   await request({action,month,member,day,goal,guide,memo,reviewer,title,sponsor,clear:clear?'yes':'',revision:(action==='prize'?prize:proof)?.revision||''},photo);
    P(undefined);
    const next=action==='prize'?'rank':action==='goal'?(resume.current?'add':''):action==='delete'?'day':'detail';
    try{set(await request({action:'read',month}));V(next)}
@@ -136,7 +128,7 @@ export default function Habits(){
  async function select(file?:File){
   if(!file)return;
   B(true);E('');
-  try{const compressed=await compress(file);P(compressed);if(view!=='prize')check(compressed)}catch{E('사진을 열지 못했어요. 다른 사진을 골라 주세요.')}finally{B(false)}
+  try{const compressed=await compress(file);P(compressed);}catch{E('사진을 열지 못했어요. 다른 사진을 골라 주세요.')}finally{B(false)}
  }
  const nav=(daily:boolean)=><div className="hbNav">
   {!daily&&<button onClick={()=>D(today)}>오늘</button>}
@@ -225,8 +217,8 @@ export default function Habits(){
       <p>{label(day)} · {dayAt(proof.created)!==day?'다음 날 ':''}{time(proof)} 인증 (한국 시간)</p>
       <button className="hbImage" aria-label="사진 확대" onClick={()=>V('zoom')}><img src={src(proof)} onLoad={()=>mark(proof.revision)} alt={proof.goal}/><ZoomIn/></button>
       {held(proof)?<div className="hbAward">
-       <strong>{proof.status==='duplicate'?'같은 사진이 이미 있어요':proof.status==='uncertain'?'목표와의 관련성이 불분명해요':'AI 확인이 끝나지 않았어요'} · {final?'마감':'점수 보류'}</strong>
-       {final?<p>마감 전 승인이 없어 점수에서 제외됐어요.</p>:proof.mine?<p>다른 가족이 자기 기기에서 이 사진을 확인하면 1점이 반영돼요.</p>:<>
+       <strong>{proof.status==='queued'?'서버 AI 분석 대기 중':proof.status==='duplicate'?'같은 사진이 이미 있어요':proof.status==='uncertain'?'목표와의 관련성이 불분명해요':'AI 확인이 끝나지 않았어요'} · {final?'마감':'점수 보류'}</strong>
+       {final?<p>마감 전 승인이 없어 점수에서 제외됐어요.</p>:proof.mine?<p>AI가 승인하거나 다른 가족 한 명이 확인하면 1점이 반영돼요.</p>:<>
        <p>목표에 맞는 사진인지 확인하고 본인 이름을 선택해 주세요.</p>
        <div className="hbReview">{people.filter(m=>m.id!==member).map(m=><button key={m.id} style={reviewer===m.id?paint(m):undefined} aria-pressed={reviewer===m.id} onClick={()=>F(m.id)}>{m.name}</button>)}</div>
        <button className="hbPrimary" disabled={!reviewer||busy||seen!==proof.revision} onClick={()=>save('approve')}>사진 확인하고 1점 인정</button></>}
@@ -239,14 +231,13 @@ export default function Habits(){
       <h2>{person?.name} · {proof?.goal||current?.goal}</h2><p>{label(day)} {view==='edit'?'인증 수정':'인증'}</p>
       {!proof&&current?.guide&&<p>{current.guide}</p>}
       <fieldset disabled={busy}>
-       {!photo&&<small>사진을 선택하면 기기에서 AI가 목표와 비교해요. 첫 다운로드 약 430MB · Wi-Fi 권장</small>}
+       <small>등록 후 GitHub 서버에서 사진과 목표를 비교해요. 일치하면 자동으로 1점이 반영돼요.</small>
        <label className="hbUpload">{preview||proof?<img src={preview||src(proof!)} alt="인증 미리보기"/>:<Camera size={34}/>}
         {photo||proof?'사진 바꾸기':'사진 찍기 또는 선택 (필수)'}<input type="file" accept="image/*" onChange={e=>{select(e.target.files?.[0]);e.target.value=''}}/>
        </label>
        <input aria-label="한 줄 메모" placeholder="한 줄 메모 (선택)" maxLength={100} value={memo} onChange={e=>N(e.target.value)}/>
        <small>링크가 있는 누구나 사진과 메모를 볼 수 있어요.</small>
-       {photo&&(decision==='checking'?<><p role="status">사진과 목표를 비교하는 중이에요…</p><button onClick={stop}>기다리지 않고 가족 확인으로 전환</button></>:<p>{decision==='match'?'목표와 관련 있어 보여요. 중복 사진은 보류돼요.':'가족 한 명이 확인하면 점수가 반영돼요.'}</p>)}
-       <button className="hbPrimary" disabled={decision==='checking'||(!photo&&!proof)} onClick={()=>save(view)}>{photo&&decision==='pending'||photo&&decision==='uncertain'?'가족 확인 요청':proof?'수정 저장':'인증하기'}</button>
+       <button className="hbPrimary" disabled={!photo&&!proof} onClick={()=>save(view)}>{proof?'수정 저장':'인증하기'}</button>
       </fieldset>
      </>}
     </>}

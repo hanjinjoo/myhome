@@ -77,7 +77,7 @@ export async function POST(r:Request){
    const reviewer=val('reviewer');
    if(!old||old.revision!==val('revision'))return stale();
    if(month<=closed||old.owner===owner||member===reviewer||!familyMembers.some(m=>m.id===reviewer))return error('다른 가족의 브라우저에서 마감 전에 확인해 주세요.',403);
-   const result=await db.prepare("UPDATE habit_proofs SET status='approved',reviewer=?,revision=? WHERE id=? AND revision=? AND status IN ('pending','duplicate','uncertain')").bind(reviewer,crypto.randomUUID(),id,old.revision).run();
+   const result=await db.prepare("UPDATE habit_proofs SET status='approved',reviewer=?,revision=? WHERE id=? AND revision=? AND status IN ('pending','duplicate','uncertain','queued')").bind(reviewer,crypto.randomUUID(),id,old.revision).run();
    return result.meta.changes?ok():stale();
   }
   if(action==='add'){
@@ -108,7 +108,7 @@ export async function POST(r:Request){
    digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await photo.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
    const repeat=await db.prepare('SELECT id FROM habit_proofs WHERE digest=? AND id<>? LIMIT 1').bind(digest,id).first();
    reviewer='';
-   status=repeat?'duplicate':val('decision')==='match'&&val('checkedGoal')===(old?.goal||goal.goal)?'ai':val('decision')==='uncertain'?'uncertain':'pending';
+   status=repeat?'duplicate':'queued';
   }
   const result=await (old?db.prepare('UPDATE habit_proofs SET memo=?,photo=?,revision=?,digest=?,status=?,reviewer=? WHERE id=? AND revision=?').bind(memo,path,revision,digest,status,reviewer,id,old.revision)
    :db.prepare('INSERT OR IGNORE INTO habit_proofs(id,goal,photo,memo,owner,created,revision,digest,status) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,goal.goal,path,memo,owner,Date.now(),revision,digest,status)).run()
